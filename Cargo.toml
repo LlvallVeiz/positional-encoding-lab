@@ -1,0 +1,13 @@
+[package]
+name = "positional-encoding-lab"
+version = "0.1.0"
+edition = "2021"
+description = "Sinusoidal, learned, and rotary (RoPE) positional encodings from scratch in std-only Rust, with measured relative-shift, dot-product decay, and length-extrapolation properties"
+license = "MIT"
+keywords = ["transformer", "positional-encoding", "rope", "attention", "machine-learning"]
+categories = ["science", "mathematics"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3

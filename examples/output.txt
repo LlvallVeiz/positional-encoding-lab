@@ -1,0 +1,79 @@
+Positional Encoding Lab — sinusoidal vs learned vs RoPE (std-only Rust)
+========================================================================
+
+1) Sinusoidal encoding PE(pos), d_model = 8 (Vaswani et al., 2017)
+   pos |    dim0    dim1    dim2    dim3    dim4    dim5    dim6    dim7
+     0 |   0.000   1.000   0.000   1.000   0.000   1.000   0.000   1.000
+     1 |   0.841   0.540   0.100   0.995   0.010   1.000   0.001   1.000
+     2 |   0.909  -0.416   0.199   0.980   0.020   1.000   0.002   1.000
+     3 |   0.141  -0.990   0.296   0.955   0.030   1.000   0.003   1.000
+     4 |  -0.757  -0.654   0.389   0.921   0.040   0.999   0.004   1.000
+     5 |  -0.959   0.284   0.479   0.878   0.050   0.999   0.005   1.000
+     6 |  -0.279   0.960   0.565   0.825   0.060   0.998   0.006   1.000
+     7 |   0.657   0.754   0.644   0.765   0.070   0.998   0.007   1.000
+   d_model=512 wavelength ladder: pair 0 = 6.28 positions, pair 127 = 606.1, pair 255 = 60611
+   ||PE(pos)|| is constant: pos 0 -> 16.000000, pos 100000 -> 16.000000 (= sqrt(d/2))
+
+2) Learned embedding table (128 x 32 = 4096 parameters) fit to sinusoidal targets
+   gradient descent, lr = 0.2, mean squared error per epoch:
+   epoch   0: MSE 5.237514e-1
+   epoch   1: MSE 3.352009e-1
+   epoch   2: MSE 2.145286e-1
+   epoch   5: MSE 5.623738e-2
+   epoch  10: MSE 6.038443e-3
+   epoch  20: MSE 6.961851e-5
+   epoch  40: MSE 9.253887e-9
+   epoch  80: MSE 1.635020e-16
+   lookup(127) defined: true; lookup(128) defined: false <- the table ends, position 128 has no embedding
+
+3) RoPE (Su et al., 2021): score depends only on the relative offset
+   random unit q, k in d = 64; offset n - m = -5 throughout:
+   score(q at m=   5, k at n=   0) = 0.175059012902
+   score(q at m=  10, k at n=   5) = 0.175059012902
+   score(q at m= 100, k at n=  95) = 0.175059012902
+   score(q at m=5000, k at n=4995) = 0.175059012902
+   score from the offset alone, q . R_(-5) k = 0.175059012902
+   max identity error over the sweep: sinusoidal shift 2.021e-13, RoPE relative 4.580e-15
+   norm preservation: ||R_4096 q|| = 1.000000000000 (||q|| = 1)
+
+4) Dot-product decay with distance (d_model = 64)
+   sinusoidal: exact PE(0).PE(delta)/||PE||^2
+   RoPE: mean over 512 random unit vectors q = k of (R_0 q).(R_delta q)
+   delta | sinusoidal | RoPE mean | RoPE mean |score| | RoPE max |score|
+       0 |     1.0000 |    1.0000 |           1.0000 |          1.0000
+       1 |     0.9662 |    0.9660 |           0.9660 |          0.9940
+       2 |     0.8845 |    0.8840 |           0.8840 |          0.9782
+       4 |     0.7479 |    0.7478 |           0.7478 |          0.9416
+       8 |     0.7004 |    0.6994 |           0.6994 |          0.9374
+      16 |     0.6054 |    0.6100 |           0.6100 |          0.8677
+      32 |     0.6111 |    0.6050 |           0.6050 |          0.8529
+      64 |     0.4346 |    0.4375 |           0.4375 |          0.7100
+     128 |     0.2839 |    0.2821 |           0.2828 |          0.6256
+     256 |     0.3537 |    0.3564 |           0.3568 |          0.6534
+     512 |     0.1854 |    0.1885 |           0.1996 |          0.5640
+    1024 |     0.2629 |    0.2586 |           0.2601 |          0.5396
+    4096 |     0.0035 |    0.0093 |           0.1014 |          0.4374
+   reading: both decay from 1 and oscillate around a small value; the
+   decay is statistical, not monotone — distant positions do not vanish,
+   they dephase. The slow pairs are what keep large offsets distinguishable.
+
+5) Length extrapolation: trained/designed length 512, d_model = 64
+   pos   | ||PE(pos)|| | nearest-train cosine | learned row? | ||R_pos q|| | RoPE mean |self-score|
+     511 |      5.6569 |               1.0000 | yes          |      1.0000 |                 0.2114
+     512 |      5.6569 |               0.9662 | NO           |      1.0000 |                 0.2003
+    1024 |      5.6569 |               0.4140 | NO           |      1.0000 |                 0.2754
+    4096 |      5.6569 |               0.1971 | NO           |      1.0000 |                 0.0978
+   16384 |      5.6569 |               0.1720 | NO           |      1.0000 |                 0.2929
+   65536 |      5.6569 |               0.2235 | NO           |      1.0000 |                 0.1334
+   reading: sinusoidal and RoPE are *defined* at any position (constant
+   norms); the learned table simply has no row past 511. Defined is not
+   the same as generalises — a model still meets angles/rows it never
+   trained on, which is why RoPE base scaling exists (see RESEARCH.md).
+
+Summary
+   sinusoidal: zero parameters, defined everywhere, relative shift is a
+               rotation, but position enters as an absolute additive signal.
+   learned:    flexible inside the trained length (fits sinusoids to
+               MSE < 1e-9 above), undefined one step past it.
+   RoPE:       zero parameters, relative offset is exact in the score,
+               norm-preserving, decays statistically with distance.
